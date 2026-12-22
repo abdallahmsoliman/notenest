@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Create account' if new else 'Sign in' }}{% endblock %}
+{% block body %}
+<h1>{{ 'Create account' if new else 'Sign in' }}</h1>
+<form class="stack" method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if new %}<label for="name">Name shown on your files</label><input id="name" name="name" maxlength="60" autocomplete="nickname" value="{{ request.form.name }}" required>{% endif %}
+  <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" value="{{ request.form.email }}" required>
+  <label for="password">Password{% if new %}, at least 10 characters{% endif %}</label><input id="password" name="password" type="password" autocomplete="{{ 'new' if new else 'current' }}-password" {% if new %}minlength="10"{% endif %} required>
+  <button>{{ 'Create account' if new else 'Sign in' }}</button>
+</form>
+{% endblock %}

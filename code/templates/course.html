@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ course.name }}{% endblock %}
+{% block body %}
+<h1>{{ course.name }}</h1>
+<nav class="kinds" aria-label="Kind of material">
+  <a href="{{ url_for('course', course_id=course.id) }}" {% if not kind %}aria-current="page"{% endif %}>All</a>
+  {% for k in kinds %}<a href="{{ url_for('course', course_id=course.id, kind=k) }}" {% if k == kind %}aria-current="page"{% endif %}>{{ k }}</a>{% endfor %}
+</nav>
+{% if materials %}{% include "_files.html" %}{% else %}<p>No files here yet. <a href="{{ url_for('upload') }}">Upload the first one</a></p>{% endif %}
+{% endblock %}

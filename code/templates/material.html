@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ m.title }}{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('course', course_id=m.course_id) }}">{{ m.course }}</a></p>
+<h1>{{ m.title }}</h1>
+{% if m.status == 'pending' %}<p><b class="tag">Waiting for review</b></p>{% endif %}
+{% if m.description %}<p class="description">{{ m.description }}</p>{% endif %}
+<dl>
+  <dt>Kind</dt><dd>{{ m.kind }}</dd><dt>File</dt><dd>{{ m.filename }}, {{ m.size|filesize }}</dd>
+  <dt>Shared by</dt><dd>{{ m.author }} on {{ m.created[:10] }}</dd><dt>Downloads</dt><dd>{{ m.downloads }}</dd><dt>Helpful to</dt><dd>{{ votes }}</dd>
+</dl>
+<div class="actions">
+  <a class="button" href="{{ url_for('download', material_id=m.id) }}">Download</a>
+  {% if user %}
+  <form method="post" action="{{ url_for('helpful', material_id=m.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="quiet">{{ 'Remove my vote' if voted else 'This helped me' }}</button></form>
+  {% if user.moderator and m.status == 'pending' %}<form method="post" action="{{ url_for('publish', material_id=m.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Publish</button></form>{% endif %}
+  {% endif %}
+</div>
+{% if user %}
+<details><summary>Report a problem</summary>
+  <form method="post" action="{{ url_for('report', material_id=m.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="reason">What is wrong? For example a copyright problem or a mistake.</label><textarea id="reason" name="reason" maxlength="500" required></textarea><button>Send report</button></form>
+</details>
+{% if user.moderator or user.id == m.user_id %}
+<details><summary>Delete this file</summary>
+  <form method="post" action="{{ url_for('delete', material_id=m.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><p>This removes the file for everyone and cannot be undone.</p><button class="danger">Delete file</button></form>
+</details>
+{% endif %}{% endif %}
+{% endblock %}

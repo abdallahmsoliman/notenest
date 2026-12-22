@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Study material by course{% endblock %} | NoteNest</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <a class="brand" href="{{ url_for('index') }}">NoteNest</a>
+  <nav>
+    <a href="{{ url_for('upload') }}">Upload</a>
+    {% if user %}
+      <a href="{{ url_for('mine') }}">My files</a>
+      {% if user.moderator %}<a href="{{ url_for('moderate') }}">Review{% if waiting %} ({{ waiting }}){% endif %}</a>{% endif %}
+      <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Sign out</button></form>
+    {% else %}
+      <a href="{{ url_for('login') }}">Sign in</a>
+      <a href="{{ url_for('register') }}">Create account</a>
+    {% endif %}
+  </nav>
+</header>
+<main id="main">
+  {% for message in get_flashed_messages() %}<p class="flash" role="status">{{ message }}</p>{% endfor %}
+  {% block body %}{% endblock %}
+</main>
+</body>
+</html>

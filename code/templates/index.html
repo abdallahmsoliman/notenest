@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Find study material by course</h1>
+<form class="search" role="search">
+  <label for="q">Search courses and files</label>
+  <div><input id="q" name="q" type="search" value="{{ q }}"><button>Search</button></div>
+</form>
+<section>
+  <h2>Courses</h2>
+  {% if courses %}
+  <ul class="courses">
+    {% for c in courses %}<li><a href="{{ url_for('course', course_id=c.id) }}"><b>{{ c.name }}</b><span>{{ c.code }}, {{ c.n }} file{{ '' if c.n == 1 else 's' }}</span></a></li>{% endfor %}
+  </ul>
+  {% else %}<p>No course matches{% if q %} “{{ q }}”{% endif %}. A moderator can add courses on the Review page.</p>{% endif %}
+</section>
+<section>
+  <h2>{{ 'Matching files' if q else 'New files' }}</h2>
+  {% if materials %}{% include "_files.html" %}{% else %}<p>{{ 'No file matches your search.' if q else 'Nothing here yet.' }} <a href="{{ url_for('upload') }}">Upload a file</a></p>{% endif %}
+</section>
+{% endblock %}

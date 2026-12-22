@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Review{% endblock %}
+{% block body %}
+<h1>Review</h1>
+<section><h2>Waiting for review</h2>
+{% if pending %}{% with materials = pending %}{% include "_files.html" %}{% endwith %}<p>Open a file, download it to check it, then publish or delete it.</p>{% else %}<p>Nothing is waiting.</p>{% endif %}</section>
+<section><h2>Reports</h2>
+{% for r in reports %}<div class="report"><p><a href="{{ url_for('material', material_id=r.material_id) }}">{{ r.title }}</a>, reported by {{ r.reporter }}</p><p>{{ r.reason }}</p>
+<form method="post" action="{{ url_for('dismiss', report_id=r.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="quiet">Dismiss report</button></form></div>{% else %}<p>No open reports.</p>{% endfor %}</section>
+<section><h2>Add a course</h2>
+<form class="stack" method="post" action="{{ url_for('add_course') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="code">Code</label><input id="code" name="code" maxlength="20" required><label for="name">Name</label><input id="name" name="name" maxlength="120" required><button>Add course</button></form></section>
+{% endblock %}

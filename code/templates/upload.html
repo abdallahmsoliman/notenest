@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Upload{% endblock %}
+{% block body %}
+<h1>Upload material</h1>
+{% if courses %}
+<form class="stack" method="post" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="course">Course</label>
+  <select id="course" name="course" required><option value="">Choose a course</option>{% for c in courses %}<option value="{{ c.id }}" {% if request.form.course == c.id|string %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+  <label for="title">Title</label>
+  <input id="title" name="title" minlength="3" maxlength="120" value="{{ request.form.title }}" required>
+  <label for="kind">Kind</label>
+  <select id="kind" name="kind">{% for k in kinds %}<option {% if request.form.kind == k %}selected{% endif %}>{{ k }}</option>{% endfor %}</select>
+  <label for="description">Description (optional)</label>
+  <textarea id="description" name="description" maxlength="1000">{{ request.form.description }}</textarea>
+  <label for="file">File, up to 25 MB</label>
+  <input id="file" name="file" type="file" accept="{% for e in extensions %}.{{ e }}{% if not loop.last %},{% endif %}{% endfor %}" required>
+  <label class="check"><input type="checkbox" name="rights" value="yes" required> <span>I made this myself, or I have permission to share it. It is not a professor's slides, a textbook or an unreleased exam.</span></label>
+  <button>Upload for review</button>
+</form>
+{% else %}<p>There are no courses yet. A moderator adds them on the Review page.</p>{% endif %}
+{% endblock %}

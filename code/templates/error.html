@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Problem{% endblock %}
+{% block body %}
+<h1>{{ {400: 'That did not work', 403: 'You cannot open this page', 404: 'Page not found', 413: 'The file is too large', 429: 'Too many attempts'}[error.code] }}</h1>
+<p>{{ 'The limit is 25 MB.' if error.code == 413 else 'Only moderators can do this.' if error.code == 403 else 'It may have been removed, or it is still waiting for review.' if error.code == 404 else error.description }}</p>
+<p><a href="{{ url_for('index') }}">Go to all courses</a></p>
+{% endblock %}

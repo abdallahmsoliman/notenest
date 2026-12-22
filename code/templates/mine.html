@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}My files{% endblock %}
+{% block body %}
+<h1>My files</h1>
+{% if materials %}{% include "_files.html" %}{% else %}<p>You have not shared anything yet. <a href="{{ url_for('upload') }}">Upload a file</a></p>{% endif %}
+{% endblock %}

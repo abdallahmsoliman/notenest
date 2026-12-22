@@ -1,0 +1,98 @@
+# NoteNest
+
+[![Tests](https://github.com/EdroSoli/notenest/actions/workflows/tests.yml/badge.svg)](https://github.com/EdroSoli/notenest/actions/workflows/tests.yml)
+
+**For students whose notes are lost in chat groups.**
+
+![The home page of NoteNest](assets/courses.png)
+
+**Status:** Working software, not hosted yet.
+
+**Built with:** Python, Flask, SQLite, HTML, CSS
+
+**My role:** This is my own project. I had the idea, designed it, built it and tested it.
+
+A website where students share their own notes by course. A person checks every file first. Then other students can find it and download it.
+
+## What you can do
+
+- Find notes by course or by name
+- Upload your own files
+- Vote for the good ones and report the bad ones
+- Check new files before they are published
+
+## Start it
+
+You need Python 3.12 or newer. On Windows:
+
+```
+git clone https://github.com/EdroSoli/notenest.git
+cd notenest/code
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+flask --app hub add-courses
+flask --app hub run
+```
+
+Then open http://127.0.0.1:5000 in your browser.
+
+New files wait for a moderator. To become one, create an account in the browser, then run:
+
+```
+flask --app hub make-moderator you@example.org
+```
+
+## How I checked it
+
+17 automatic tests pass. They follow a file from upload to download, and check who can see, publish and delete it.
+
+To run the tests yourself:
+
+```
+pytest
+```
+
+## What is missing
+
+It is not online yet. Before that it needs email confirmation, a virus scan and a way to reset a password.
+
+<details>
+<summary><b>More details</b></summary>
+
+### How it works
+
+- Every upload is reviewed before it is public, and the uploader confirms they may share it.
+- File contents are checked against the extension, so a renamed program is refused.
+- Files are stored under random names outside the web folder and always sent as downloads.
+- Forms are protected against cross-site requests, passwords are hashed and repeated sign-in attempts are limited.
+
+### Settings
+
+Data is kept in the `instance` folder. Set `HUB_DATA` to move it. For a real server set `HUB_SECRET_KEY` and `HUB_HTTPS=1` and use a production WSGI server.
+
+### Tests in detail
+
+The tests cover the full path from upload to download, plus who can see, publish and delete a file.
+
+### Limits in detail
+
+One server and a SQLite database. No email verification, no virus scan and no password reset yet, so it needs those before a public launch.
+
+### Files
+
+| Path | Contents |
+|---|---|
+| `code/hub.py` | routes, database, upload checks and commands |
+| `code/templates/` | pages |
+| `code/static/` | styles |
+| `code/tests/` | tests |
+| `assets/` | screenshots |
+
+</details>
+
+## License
+
+MIT, see [LICENSE](LICENSE).
+
+Made by [Abdallah Soliman](https://edrosoli.github.io/) · [LinkedIn](https://www.linkedin.com/in/abdallah392)
