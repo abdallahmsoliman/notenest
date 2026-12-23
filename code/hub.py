@@ -6,15 +6,18 @@ import hmac
 import os
 import re
 import secrets
+import smtplib
 import sqlite3
 import time
 import uuid
 import zipfile
+from email.message import EmailMessage
 from functools import wraps
 from pathlib import Path
 
 import click
 from flask import Flask, abort, current_app, flash, g, redirect, render_template, request, send_file, session, url_for
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.security import check_password_hash, generate_password_hash
 
 KINDS = ("Notes", "Summary", "Exercise solution", "Past project", "Code", "Other")
@@ -89,12 +92,43 @@ def moderator_required(view):
     return wrapped
 
 
+RESET_TIME = 3600
+
+
+def reset_token(row) -> str:
+    """A signed link that works for one hour and only once: it holds a part of the old password hash, which changes after use."""
+    return URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="reset-password").dumps([row["id"], hashlib.sha256(row["password"].encode()).hexdigest()[:20]])
+
+
+def reset_user(token: str):
+    try:
+        user_id, mark = URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="reset-password").loads(token, max_age=RESET_TIME)
+    except (BadSignature, ValueError, TypeError):
+        return None
+    row = db().execute("SELECT * FROM user WHERE id = ?", (user_id,)).fetchone()
+    return row if row and hmac.compare_digest(mark, hashlib.sha256(row["password"].encode()).hexdigest()[:20]) else None
+
+
+def send_mail(to: str, subject: str, text: str) -> None:
+    """Send with the mail server from HUB_SMTP (host:port), HUB_SMTP_USER and HUB_SMTP_PASSWORD."""
+    host, _, port = current_app.config["SMTP"].partition(":")
+    mail = EmailMessage()
+    mail["From"], mail["To"], mail["Subject"] = current_app.config["MAIL_FROM"], to, subject
+    mail.set_content(text)
+    with smtplib.SMTP(host, int(port or 587), timeout=20) as server:
+        server.starttls()
+        if os.environ.get("HUB_SMTP_USER"):
+            server.login(os.environ["HUB_SMTP_USER"], os.environ.get("HUB_SMTP_PASSWORD", ""))
+        server.send_message(mail)
+
+
 def create_app(config: dict | None = None) -> Flask:
     app = Flask(__name__, instance_path=os.environ.get("HUB_DATA") or None)
     data = Path(app.instance_path)
     app.config.update(DATABASE=str(data / "hub.db"), UPLOADS=str(data / "uploads"), MAX_CONTENT_LENGTH=25 * 1024 * 1024,
                       SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_HTTPONLY=True,
-                      SESSION_COOKIE_SECURE=os.environ.get("HUB_HTTPS") == "1", SECRET_KEY=os.environ.get("HUB_SECRET_KEY"))
+                      SESSION_COOKIE_SECURE=os.environ.get("HUB_HTTPS") == "1", SECRET_KEY=os.environ.get("HUB_SECRET_KEY"),
+                      SMTP=os.environ.get("HUB_SMTP", ""), MAIL_FROM=os.environ.get("HUB_MAIL_FROM", ""), SITE=os.environ.get("HUB_URL", "").rstrip("/"), SEND=send_mail)
     app.config.update(config or {})
     Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
     Path(app.config["UPLOADS"]).mkdir(parents=True, exist_ok=True)
@@ -353,6 +387,45 @@ def create_app(config: dict | None = None) -> Flask:
             flash("Wrong email or password.")
         return render_template("account.html", new=False)
 
+    @app.route("/forgot", methods=("GET", "POST"))
+    def forgot():
+        ready = bool(app.config["SMTP"] and app.config["MAIL_FROM"] and app.config["SITE"])
+        if request.method == "POST" and ready:
+            email, now = request.form.get("email", "").strip().lower(), time.time()
+            key = f"forgot|{request.remote_addr}"
+            recent = [t for t in failures.get(key, []) if now - t < 900]
+            if len(recent) >= 5:
+                abort(429, "Too many attempts. Wait 15 minutes and try again.")
+            failures[key] = recent + [now]
+            row = db().execute("SELECT * FROM user WHERE email = ?", (email,)).fetchone()
+            if row:
+                # The address of the site comes from the settings, never from the request, so nobody can send a link to a false site.
+                link = app.config["SITE"] + url_for("reset", token=reset_token(row))
+                try:
+                    app.config["SEND"](row["email"], "Your new NoteNest password", f"Hello {row['name']},\n\nopen this link to choose a new password. It works for one hour, and only once.\n\n{link}\n\nYou did not ask for it? Then do nothing.\n")
+                except (OSError, smtplib.SMTPException) as problem:
+                    app.logger.error("The mail was not sent: %s", problem)
+            flash("If this email has an account, a link is on its way.")       # the same answer for everybody, so nobody can test emails
+            return redirect(url_for("login"))
+        return render_template("forgot.html", ready=ready)
+
+    @app.route("/reset/<token>", methods=("GET", "POST"))
+    def reset(token):
+        row = reset_user(token)
+        if not row:
+            flash("This link is old or was already used. Ask for a new one.")
+            return redirect(url_for("forgot"))
+        if request.method == "POST":
+            password = request.form.get("password", "")
+            if len(password) >= 10:
+                db().execute("UPDATE user SET password = ? WHERE id = ?", (generate_password_hash(password), row["id"]))
+                db().commit()
+                sign_in(row["id"])
+                flash("You have a new password.")
+                return redirect(url_for("index"))
+            flash("Use a password of at least 10 characters.")
+        return render_template("reset.html")
+
     @app.post("/logout")
     def logout():
         session.clear()
@@ -367,6 +440,14 @@ def create_app(config: dict | None = None) -> Flask:
         changed = db().execute("UPDATE user SET moderator = 1 WHERE email = ?", (email,)).rowcount
         db().commit()
         click.echo("Done." if changed else "No account has that email. Register first.")
+
+    @app.cli.command("reset-link")
+    @click.argument("email")
+    def reset_link(email):
+        """Make a password link by hand, when the site has no mail server."""
+        row = db().execute("SELECT * FROM user WHERE email = ?", (email,)).fetchone()
+        with app.test_request_context():
+            click.echo((app.config["SITE"] or "http://127.0.0.1:5000") + url_for("reset", token=reset_token(row)) if row else "No account has that email.")
 
     @app.cli.command("add-courses")
     def add_courses():

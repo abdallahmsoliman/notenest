@@ -9,4 +9,5 @@
   <label for="password">Password{% if new %}, at least 10 characters{% endif %}</label><input id="password" name="password" type="password" autocomplete="{{ 'new' if new else 'current' }}-password" {% if new %}minlength="10"{% endif %} required>
   <button>{{ 'Create account' if new else 'Sign in' }}</button>
 </form>
+{% if not new %}<p><a href="{{ url_for('forgot') }}">I forgot my password</a></p>{% endif %}
 {% endblock %}

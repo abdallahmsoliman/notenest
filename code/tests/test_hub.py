@@ -129,3 +129,64 @@ def test_password_is_hashed(app):
     import sqlite3
     stored = sqlite3.connect(app.config["DATABASE"]).execute("SELECT password FROM user").fetchone()[0]
     assert "long-enough-1" not in stored and re.match(r"(scrypt|pbkdf2):", stored)
+
+
+@pytest.fixture
+def mail(app):
+    sent = []
+    app.config.update(SMTP="mail.example.org:587", MAIL_FROM="nest@example.org", SITE="https://nest.example.org", SEND=lambda to, subject, text: sent.append((to, text)))
+    return sent
+
+
+def link(mail):
+    return re.search(r"https://nest\.example\.org(/reset/\S+)", mail[-1][1])[1]
+
+
+def test_forgotten_password(app, mail):
+    Person(app, "sara")
+    visitor = Person(app)
+    assert visitor.client.post("/forgot", data={"csrf": "wrong", "email": "sara@example.org"}).status_code == 400
+    visitor.post("/forgot", email="SARA@example.org")
+    assert mail[-1][0] == "sara@example.org"
+    url = link(mail)
+    assert b"at least 10" in visitor.post(url, password="short").data
+    assert visitor.post(url, password="a-new-password-2").status_code == 302
+    assert visitor.get("/mine").status_code == 200                              # signed in
+    assert visitor.get(url).location.endswith("/forgot")                        # the link works only once
+    other = Person(app)
+    assert b"Wrong email" in other.post("/login", email="sara@example.org", password="long-enough-1").data
+    assert other.post("/login", email="sara@example.org", password="a-new-password-2").status_code == 302
+
+
+def test_forgot_says_the_same_for_unknown_emails(app, mail):
+    Person(app, "sara")
+    answers = []
+    for email in ("sara@example.org", "nobody@example.org"):
+        visitor = Person(app)
+        visitor.post("/forgot", email=email)
+        answers.append(re.sub(rb'value="[0-9a-f]{32}"', b"", visitor.get("/login").data))
+    assert answers[0] == answers[1] and len(mail) == 1
+
+
+def test_reset_links_cannot_be_changed_or_kept(app, mail, monkeypatch):
+    Person(app, "sara")
+    Person(app).client.post("/forgot", headers={"Host": "evil.example"})
+    visitor = Person(app)
+    visitor.post("/forgot", email="sara@example.org")
+    url = link(mail)
+    assert "evil" not in mail[-1][1] and visitor.get(url[:-2] + "xx").status_code == 302 and visitor.get("/reset/nonsense").status_code == 302 and visitor.get(url).status_code == 200
+    monkeypatch.setattr(hub, "RESET_TIME", -1)
+    assert visitor.get(url).status_code == 302
+
+
+def test_too_many_requests_for_links(app, mail):
+    visitor = Person(app)
+    assert [visitor.post("/forgot", email="a@example.org").status_code for _ in range(6)][-1] == 429
+
+
+def test_without_a_mail_server_a_moderator_can_make_the_link(app):
+    person = Person(app, "sara")
+    assert b"no mail server" in person.get("/forgot").data
+    run = app.test_cli_runner().invoke
+    url = run(args=["reset-link", "sara@example.org"]).output.strip()
+    assert person.get(url[url.index("/reset"):]).status_code == 200 and "No account" in run(args=["reset-link", "x@example.org"]).output
