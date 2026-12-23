@@ -6,8 +6,10 @@ import hmac
 import os
 import re
 import secrets
+import shlex
 import smtplib
 import sqlite3
+import subprocess
 import time
 import uuid
 import zipfile
@@ -42,7 +44,36 @@ CREATE TABLE IF NOT EXISTS helpful (
 CREATE TABLE IF NOT EXISTS report (
   id INTEGER PRIMARY KEY, material_id INTEGER NOT NULL REFERENCES material(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES user(id), reason TEXT NOT NULL, UNIQUE (material_id, user_id));
+CREATE TABLE IF NOT EXISTS claim (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, page TEXT NOT NULL, reason TEXT NOT NULL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS decision (
+  id INTEGER PRIMARY KEY, moderator TEXT NOT NULL, what TEXT NOT NULL, title TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 """
+# Columns that came later. An older database gets them at the next start. People who are already there count as confirmed.
+NEW_COLUMNS = (("user", "confirmed", "INTEGER NOT NULL DEFAULT 1"), ("material", "year", "TEXT NOT NULL DEFAULT ''"),
+               ("material", "returned", "TEXT NOT NULL DEFAULT ''"), ("material", "reply", "TEXT NOT NULL DEFAULT ''"))
+UPLOADS_A_DAY = 20
+
+
+def upgrade(connection: sqlite3.Connection) -> None:
+    connection.executescript(SCHEMA)
+    for table, column, kind in NEW_COLUMNS:
+        if column not in {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}:
+            connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    connection.commit()
+
+
+def virus_found(path: Path, command: str) -> bool:
+    """Run the scanner from HUB_SCAN, for example `clamdscan --no-summary --fdpass`. Its answer 0 means clean.
+
+    Every other answer, also a broken or slow scanner, stops the file: it is better to refuse one than to let one pass.
+    """
+    if not command:
+        return False
+    try:
+        return subprocess.run([*shlex.split(command, posix=os.name != "nt"), str(path)], capture_output=True, timeout=120).returncode != 0
+    except (OSError, subprocess.SubprocessError):
+        return True
 
 
 def db() -> sqlite3.Connection:
@@ -109,6 +140,19 @@ def reset_user(token: str):
     return row if row and hmac.compare_digest(mark, hashlib.sha256(row["password"].encode()).hexdigest()[:20]) else None
 
 
+def confirm_token(row) -> str:
+    """A signed link that says: this email is really yours. It works for one day."""
+    return URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="confirm-email").dumps([row["id"], row["email"]])
+
+
+def confirm_user(token: str):
+    try:
+        user_id, email = URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="confirm-email").loads(token, max_age=86400)
+    except (BadSignature, ValueError, TypeError):
+        return None
+    return db().execute("SELECT * FROM user WHERE id = ? AND email = ?", (user_id, email)).fetchone()
+
+
 def send_mail(to: str, subject: str, text: str) -> None:
     """Send with the mail server from HUB_SMTP (host:port), HUB_SMTP_USER and HUB_SMTP_PASSWORD."""
     host, _, port = current_app.config["SMTP"].partition(":")
@@ -128,7 +172,7 @@ def create_app(config: dict | None = None) -> Flask:
     app.config.update(DATABASE=str(data / "hub.db"), UPLOADS=str(data / "uploads"), MAX_CONTENT_LENGTH=25 * 1024 * 1024,
                       SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SECURE=os.environ.get("HUB_HTTPS") == "1", SECRET_KEY=os.environ.get("HUB_SECRET_KEY"),
-                      SMTP=os.environ.get("HUB_SMTP", ""), MAIL_FROM=os.environ.get("HUB_MAIL_FROM", ""), SITE=os.environ.get("HUB_URL", "").rstrip("/"), SEND=send_mail)
+                      SMTP=os.environ.get("HUB_SMTP", ""), MAIL_FROM=os.environ.get("HUB_MAIL_FROM", ""), SITE=os.environ.get("HUB_URL", "").rstrip("/"), SEND=send_mail, SCAN=os.environ.get("HUB_SCAN", ""))
     app.config.update(config or {})
     Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
     Path(app.config["UPLOADS"]).mkdir(parents=True, exist_ok=True)
@@ -138,8 +182,7 @@ def create_app(config: dict | None = None) -> Flask:
             key.write_text(secrets.token_hex(32))
         app.config["SECRET_KEY"] = key.read_text()
     with app.app_context():
-        db().executescript(SCHEMA)
-        db().commit()
+        upgrade(db())
         g.pop("db").close()
     failures: dict[str, list[float]] = {}       # sign-in attempts, kept in memory for one process
     dummy = generate_password_hash(secrets.token_hex(8))
@@ -171,8 +214,8 @@ def create_app(config: dict | None = None) -> Flask:
     def shared():
         waiting = 0
         if g.get("user") and g.user["moderator"]:
-            waiting = db().execute("SELECT (SELECT COUNT(*) FROM material WHERE status = 'pending') + (SELECT COUNT(*) FROM report)").fetchone()[0]
-        return {"user": g.get("user"), "csrf": session.get("csrf", ""), "waiting": waiting}
+            waiting = db().execute("SELECT (SELECT COUNT(*) FROM material WHERE status = 'pending' AND (returned = '' OR reply != '')) + (SELECT COUNT(*) FROM report) + (SELECT COUNT(*) FROM claim)").fetchone()[0]
+        return {"scan": bool(app.config["SCAN"]), "unconfirmed": bool(g.get("user") and mail_ready() and not g.user["confirmed"]), "user": g.get("user"), "csrf": session.get("csrf", ""), "waiting": waiting}
 
     def error_page(error):
         return render_template("error.html", error=error), error.code
@@ -186,6 +229,31 @@ def create_app(config: dict | None = None) -> Flask:
         if row is None or (row["status"] != "published" and not own):
             abort(404)
         return row
+
+    def mail_ready():
+        return bool(app.config["SMTP"] and app.config["MAIL_FROM"] and app.config["SITE"])
+
+    def mail(to, subject, text):
+        try:
+            app.config["SEND"](to, subject, text)
+        except (OSError, smtplib.SMTPException) as problem:
+            app.logger.error("The mail was not sent: %s", problem)
+
+    def ask_to_confirm(row):
+        link = app.config["SITE"] + url_for("confirm", token=confirm_token(row))
+        mail(row["email"], "Confirm your email for NoteNest", f"Hello {row['name']},\n\nopen this link to confirm your email. It works for one day.\n\n{link}\n\nYou did not make an account? Then do nothing.\n")
+
+    def slow_down(key, most=5):
+        """At most `most` tries in 15 minutes."""
+        now = time.time()
+        recent = [t for t in failures.get(key, []) if now - t < 900]
+        if len(recent) >= most:
+            abort(429, "Too many attempts. Wait 15 minutes and try again.")
+        failures[key] = recent + [now]
+
+    def decided(what, title, reason=""):
+        """Every decision of a moderator stays in the log, also when the file is gone."""
+        db().execute("INSERT INTO decision (moderator, what, title, reason) VALUES (?, ?, ?, ?)", (g.user["name"], what, title, reason))
 
     # --- browsing ---
 
@@ -231,16 +299,21 @@ def create_app(config: dict | None = None) -> Flask:
     @app.route("/upload", methods=("GET", "POST"))
     @login_required
     def upload():
+        if mail_ready() and not g.user["confirmed"]:
+            flash("First confirm your email. The link is in your inbox.")
+            return redirect(url_for("mine"))
         courses = db().execute("SELECT * FROM course ORDER BY name").fetchall()
         if request.method == "GET":
             return render_template("upload.html", courses=courses, kinds=KINDS, extensions=sorted(EXTENSIONS))
         form, file = request.form, request.files.get("file")
-        title, description = form.get("title", "").strip(), form.get("description", "").strip()
+        title, description, year = form.get("title", "").strip(), form.get("description", "").strip(), form.get("year", "").strip()
+        today = db().execute("SELECT COUNT(*) FROM material WHERE user_id = ? AND created > datetime('now', '-1 day')", (g.user["id"],)).fetchone()[0]
         name = re.sub(r"[^\w .()\-]", "_", Path((file.filename if file else "").replace("\\", "/")).name)[-120:].strip(" .")
         extension = name.rsplit(".", 1)[-1].lower() if "." in name else ""
         chosen = db().execute("SELECT id FROM course WHERE id = ?", (form.get("course", type=int),)).fetchone()
-        error = ("Choose a course." if not chosen else "Write a title of 3 to 120 characters." if not 3 <= len(title) <= 120
+        error = (f"You can upload {UPLOADS_A_DAY} files a day. Come back tomorrow." if today >= UPLOADS_A_DAY else "Choose a course." if not chosen else "Write a title of 3 to 120 characters." if not 3 <= len(title) <= 120
                  else "Keep the description under 1000 characters." if len(description) > 1000
+                 else "Write the year as four numbers, for example 2026." if year and not re.fullmatch(r"(19|20)\d\d", year)
                  else "Choose what kind of material this is." if form.get("kind") not in KINDS
                  else "Confirm that you are allowed to share this file." if form.get("rights") != "yes"
                  else "Choose a file." if not name else f"Files of type .{extension} are not accepted." if extension not in EXTENSIONS else None)
@@ -250,11 +323,12 @@ def create_app(config: dict | None = None) -> Flask:
             file.save(path)
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             error = ("The file is empty." if path.stat().st_size == 0
-                     else f"This does not look like a real .{extension} file." if not content_matches(path, extension) else None)
+                     else f"This does not look like a real .{extension} file." if not content_matches(path, extension)
+                     else "The virus check stopped this file." if virus_found(path, app.config["SCAN"]) else None)
             if not error:
                 try:
-                    db().execute("INSERT INTO material (course_id, user_id, title, kind, description, filename, stored, size, sha256) VALUES (?,?,?,?,?,?,?,?,?)",
-                                 (chosen["id"], g.user["id"], title, form["kind"], description, name, stored, path.stat().st_size, digest))
+                    db().execute("INSERT INTO material (course_id, user_id, title, kind, description, year, filename, stored, size, sha256) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                 (chosen["id"], g.user["id"], title, form["kind"], description, year, name, stored, path.stat().st_size, digest))
                     db().commit()
                 except sqlite3.IntegrityError:
                     error = "This exact file has already been uploaded."
@@ -300,6 +374,8 @@ def create_app(config: dict | None = None) -> Flask:
         row = find_material(material_id)
         if not (g.user["moderator"] or g.user["id"] == row["user_id"]):
             abort(403)
+        if g.user["id"] != row["user_id"]:
+            decided("Deleted", row["title"], request.form.get("reason", "").strip()[:500])
         db().execute("DELETE FROM material WHERE id = ?", (material_id,))
         db().commit()
         (Path(app.config["UPLOADS"]) / row["stored"]).unlink(missing_ok=True)
@@ -312,22 +388,85 @@ def create_app(config: dict | None = None) -> Flask:
     @moderator_required
     def moderate():
         pending = db().execute("SELECT m.*, c.code, u.name AS author FROM material m JOIN course c ON c.id = m.course_id JOIN user u ON u.id = m.user_id "
-                               "WHERE m.status = 'pending' ORDER BY m.id").fetchall()
+                               "WHERE m.status = 'pending' AND (m.returned = '' OR m.reply != '') ORDER BY m.id").fetchall()
+        claims = db().execute("SELECT * FROM claim ORDER BY id").fetchall()
+        log = db().execute("SELECT * FROM decision ORDER BY id DESC LIMIT 30").fetchall()
         reports = db().execute("SELECT r.*, m.title, u.name AS reporter FROM report r JOIN material m ON m.id = r.material_id JOIN user u ON u.id = r.user_id ORDER BY r.id").fetchall()
-        return render_template("moderate.html", pending=pending, reports=reports)
+        return render_template("moderate.html", pending=pending, reports=reports, claims=claims, log=log)
 
     @app.post("/material/<int:material_id>/publish")
     @moderator_required
     def publish(material_id):
-        db().execute("UPDATE material SET status = 'published' WHERE id = ?", (material_id,))
+        row = find_material(material_id)
+        db().execute("UPDATE material SET status = 'published', returned = '', reply = '' WHERE id = ?", (material_id,))
+        decided("Published", row["title"])
         db().commit()
         flash("Published.")
+        return redirect(url_for("moderate"))
+
+    @app.post("/material/<int:material_id>/return")
+    @moderator_required
+    def send_back(material_id):
+        """Not published, with a reason. The student can answer, and then it is looked at again."""
+        row, reason = find_material(material_id), request.form.get("reason", "").strip()[:500]
+        if not reason:
+            flash("Write the reason, so that the student can understand it.")
+            return redirect(url_for("material", material_id=material_id))
+        db().execute("UPDATE material SET status = 'pending', returned = ?, reply = '' WHERE id = ?", (reason, material_id))
+        db().execute("DELETE FROM report WHERE material_id = ?", (material_id,))
+        decided("Sent back", row["title"], reason)
+        db().commit()
+        flash("Sent back to the student.")
+        return redirect(url_for("moderate"))
+
+    @app.post("/material/<int:material_id>/reply")
+    @login_required
+    def reply(material_id):
+        row, text = find_material(material_id), request.form.get("reply", "").strip()[:500]
+        if g.user["id"] != row["user_id"] or not row["returned"]:
+            abort(403)
+        if text:
+            db().execute("UPDATE material SET reply = ? WHERE id = ?", (text, material_id))
+            db().commit()
+            flash("Thank you. A moderator will look at it again.")
+        return redirect(url_for("material", material_id=material_id))
+
+    # --- the rules, and a way for authors without an account ---
+
+    @app.get("/rules")
+    def rules():
+        return render_template("rules.html")
+
+    @app.route("/remove", methods=("GET", "POST"))
+    def remove():
+        if request.method == "POST":
+            form = {k: request.form.get(k, "").strip() for k in ("name", "email", "page", "reason")}
+            error = ("Fill in all four boxes." if not all(form.values()) else "Enter a valid email address." if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", form["email"])
+                     else "Keep the text shorter." if len(form["reason"]) > 1000 or max(len(form[k]) for k in ("name", "email", "page")) > 200 else None)
+            if not error:
+                slow_down(f"claim|{request.remote_addr}")
+                db().execute("INSERT INTO claim (name, email, page, reason) VALUES (:name, :email, :page, :reason)", form)
+                db().commit()
+                flash("Thank you. A moderator will read it and write to you.")
+                return redirect(url_for("rules"))
+            flash(error)
+        return render_template("remove.html")
+
+    @app.post("/claim/<int:claim_id>/close")
+    @moderator_required
+    def close_claim(claim_id):
+        row = db().execute("SELECT * FROM claim WHERE id = ?", (claim_id,)).fetchone() or abort(404)
+        db().execute("DELETE FROM claim WHERE id = ?", (claim_id,))
+        decided("Answered a request", row["page"], row["reason"][:200])
+        db().commit()
         return redirect(url_for("moderate"))
 
     @app.post("/report/<int:report_id>/dismiss")
     @moderator_required
     def dismiss(report_id):
+        row = db().execute("SELECT r.reason, m.title FROM report r JOIN material m ON m.id = r.material_id WHERE r.id = ?", (report_id,)).fetchone() or abort(404)
         db().execute("DELETE FROM report WHERE id = ?", (report_id,))
+        decided("Dismissed a report", row["title"], row["reason"])
         db().commit()
         return redirect(url_for("moderate"))
 
@@ -361,14 +500,35 @@ def create_app(config: dict | None = None) -> Flask:
                      else "Use a password of at least 10 characters." if len(password) < 10 else None)
             if not error:
                 try:
-                    cursor = db().execute("INSERT INTO user (name, email, password) VALUES (?, ?, ?)", (name, email, generate_password_hash(password)))
+                    cursor = db().execute("INSERT INTO user (name, email, password, confirmed) VALUES (?, ?, ?, ?)", (name, email, generate_password_hash(password), 0 if mail_ready() else 1))
                     db().commit()
                     sign_in(cursor.lastrowid)
+                    if mail_ready():
+                        ask_to_confirm({"id": cursor.lastrowid, "name": name, "email": email})
+                        flash("Welcome. Open the link in your email, and then you can upload files.")
                     return redirect(url_for("index"))
                 except sqlite3.IntegrityError:
                     error = "That email already has an account."
             flash(error)
         return render_template("account.html", new=True)
+
+    @app.route("/confirm/<token>")
+    def confirm(token):
+        row = confirm_user(token)
+        if row:
+            db().execute("UPDATE user SET confirmed = 1 WHERE id = ?", (row["id"],))
+            db().commit()
+        flash("Your email is confirmed." if row else "This link is old or not right. Ask for a new one on the page My files.")
+        return redirect(url_for("mine" if g.user else "login"))
+
+    @app.post("/confirm")
+    @login_required
+    def confirm_again():
+        if mail_ready() and not g.user["confirmed"]:
+            slow_down(f"confirm|{g.user['id']}", 3)
+            ask_to_confirm(g.user)
+            flash("A new link is on its way.")
+        return redirect(url_for("mine"))
 
     @app.route("/login", methods=("GET", "POST"))
     def login():
@@ -389,22 +549,15 @@ def create_app(config: dict | None = None) -> Flask:
 
     @app.route("/forgot", methods=("GET", "POST"))
     def forgot():
-        ready = bool(app.config["SMTP"] and app.config["MAIL_FROM"] and app.config["SITE"])
+        ready = mail_ready()
         if request.method == "POST" and ready:
-            email, now = request.form.get("email", "").strip().lower(), time.time()
-            key = f"forgot|{request.remote_addr}"
-            recent = [t for t in failures.get(key, []) if now - t < 900]
-            if len(recent) >= 5:
-                abort(429, "Too many attempts. Wait 15 minutes and try again.")
-            failures[key] = recent + [now]
+            email = request.form.get("email", "").strip().lower()
+            slow_down(f"forgot|{request.remote_addr}")
             row = db().execute("SELECT * FROM user WHERE email = ?", (email,)).fetchone()
             if row:
                 # The address of the site comes from the settings, never from the request, so nobody can send a link to a false site.
                 link = app.config["SITE"] + url_for("reset", token=reset_token(row))
-                try:
-                    app.config["SEND"](row["email"], "Your new NoteNest password", f"Hello {row['name']},\n\nopen this link to choose a new password. It works for one hour, and only once.\n\n{link}\n\nYou did not ask for it? Then do nothing.\n")
-                except (OSError, smtplib.SMTPException) as problem:
-                    app.logger.error("The mail was not sent: %s", problem)
+                mail(row["email"], "Your new NoteNest password", f"Hello {row['name']},\n\nopen this link to choose a new password. It works for one hour, and only once.\n\n{link}\n\nYou did not ask for it? Then do nothing.\n")
             flash("If this email has an account, a link is on its way.")       # the same answer for everybody, so nobody can test emails
             return redirect(url_for("login"))
         return render_template("forgot.html", ready=ready)

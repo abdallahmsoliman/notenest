@@ -2,5 +2,6 @@
 {% block title %}My files{% endblock %}
 {% block body %}
 <h1>My files</h1>
+{% if unconfirmed %}<form class="actions" method="post" action="{{ url_for('confirm_again') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><p>Your email is not confirmed yet. Open the link in your inbox, then you can upload files.</p><button class="quiet">Send a new link</button></form>{% endif %}
 {% if materials %}{% include "_files.html" %}{% else %}<p>You have not shared anything yet. <a href="{{ url_for('upload') }}">Upload a file</a></p>{% endif %}
 {% endblock %}

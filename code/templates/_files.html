@@ -2,8 +2,8 @@
 {% for m in materials %}
   <li>
     <a href="{{ url_for('material', material_id=m.id) }}">{{ m.title }}</a>
-    <span>{{ m.kind }}{% if m.code %}, {{ m.code }}{% endif %}{% if m.author %}, by {{ m.author }}{% endif %}, {{ m.size|filesize }}</span>
-    {% if m.status == 'pending' %}<b class="tag">Waiting for review</b>{% elif m.votes %}<b class="tag">{{ m.votes }} found it helpful</b>{% endif %}
+    <span>{{ m.kind }}{% if m.code %}, {{ m.code }}{% endif %}{% if m.year %}, {{ m.year }}{% endif %}{% if m.author %}, by {{ m.author }}{% endif %}, {{ m.size|filesize }}</span>
+    {% if m.returned and not m.reply %}<b class="tag back">Sent back to you</b>{% elif m.status == 'pending' %}<b class="tag">Waiting for review</b>{% elif m.votes %}<b class="tag">{{ m.votes }} found it helpful</b>{% endif %}
   </li>
 {% endfor %}
 </ul>

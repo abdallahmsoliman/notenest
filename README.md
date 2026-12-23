@@ -21,6 +21,8 @@ A website where students share their own notes by course. A person checks every 
 - Vote for the good ones and report the bad ones
 - Check new files before they are published
 - Choose a new password when you forgot the old one
+- Read why a file was sent back, and answer
+- Ask to remove a file, also without an account
 - Use it in English or in Arabic
 
 ## Start it
@@ -56,7 +58,7 @@ The idea, the design and the rest of the code are mine.
 
 ## How I checked it
 
-22 automatic tests pass. They follow a file from upload to download, and check who can see, publish and delete it.
+32 automatic tests pass. They follow a file from upload to download, and check who can see, publish, send back and delete it, the email links and the virus check.
 
 To run the tests yourself:
 
@@ -66,7 +68,7 @@ pytest
 
 ## What is missing
 
-It is not online yet. Before that it needs email confirmation and a virus scan.
+It is not online yet. It needs a server with a mail account and a virus scanner, and a person who reads new files and reports every week. The virus check was tested with a small test program, not with a real scanner yet.
 
 <details>
 <summary><b>More details</b></summary>
@@ -78,12 +80,18 @@ It is not online yet. Before that it needs email confirmation and a virus scan.
 - Files are stored under random names outside the web folder and always sent as downloads.
 - Forms are protected against cross-site requests, passwords are hashed and repeated sign-in attempts are limited.
 - The link for a new password is signed. It works for one hour and only once.
+- With a mail server, a student confirms the email before the first upload.
+- A moderator publishes a file, or sends it back with a reason. The student can answer. Every decision stays in a log.
+- Authors can ask to remove a file on the page `/remove`, without an account.
+- At most 20 uploads a day for each person.
 
 ### Settings
 
 Data is kept in the `instance` folder. Set `HUB_DATA` to move it. For a real server set `HUB_SECRET_KEY` and `HUB_HTTPS=1` and use a production WSGI server.
 
-To send links for a new password, set `HUB_URL` (the address of the site), `HUB_MAIL_FROM`, `HUB_SMTP` (`server:587`), `HUB_SMTP_USER` and `HUB_SMTP_PASSWORD`. Without a mail server, a moderator can make a link:
+To check every file for viruses, set `HUB_SCAN` to the command of your scanner, for example `clamdscan --no-summary --fdpass`. The answer 0 means clean. Every other answer, also a broken scanner, stops the file.
+
+To send links for the email and for a new password, set `HUB_URL` (the address of the site), `HUB_MAIL_FROM`, `HUB_SMTP` (`server:587`), `HUB_SMTP_USER` and `HUB_SMTP_PASSWORD`. Without a mail server, a moderator can make a link:
 
 ```
 flask --app hub reset-link you@example.org
@@ -95,7 +103,7 @@ The tests cover the full path from upload to download, plus who can see, publish
 
 ### Limits in detail
 
-One server and a SQLite database. No email verification and no virus scan yet, so it needs those before a public launch.
+One server and a SQLite database.
 
 ### Files
 
@@ -120,6 +128,8 @@ One server and a SQLite database. No email verification and no virus scan yet, s
 - صوّت للجيد وأبلغ عن السيئ
 - راجع الملفات الجديدة قبل نشرها
 - اختر كلمة مرور جديدة إذا نسيت القديمة
+- اقرأ لماذا أُعيد الملف، ثم رد
+- اطلب حذف ملف، حتى بدون حساب
 - استخدمه بالإنجليزية أو بالعربية
 
 </div>

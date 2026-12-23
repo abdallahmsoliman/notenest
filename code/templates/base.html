@@ -27,5 +27,6 @@
   {% for message in get_flashed_messages() %}<p class="flash" role="status">{{ message }}</p>{% endfor %}
   {% block body %}{% endblock %}
 </main>
+<footer><a href="{{ url_for('rules') }}">Rules</a> <a href="{{ url_for('remove') }}">Ask to remove a file</a></footer>
 </body>
 </html>

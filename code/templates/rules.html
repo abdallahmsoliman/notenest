@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Rules{% endblock %}
+{% block body %}
+<h1>Rules</h1>
+<h2>You can share</h2>
+<ul><li>Notes and summaries that you wrote yourself.</li><li>Your own solutions, code and finished projects.</li><li>Things from other people, when they said yes.</li></ul>
+<h2>You cannot share</h2>
+<ul><li>Slides or notes of a professor, without their permission.</li><li>Books, papers and paid material.</li><li>Exams that are not public, and answers to homework that is still open.</li><li>Names, numbers or grades of other people.</li></ul>
+<h2>What happens to a file</h2>
+<ul><li>A moderator reads every file before it is public.</li><li>When it cannot be public, you get the reason, and you can answer.</li><li>Everybody can report a file. A moderator looks at it.</li><li>You can delete your own files at any time.</li></ul>
+<p>Is something here yours, and you did not say yes? <a href="{{ url_for('remove') }}">Ask to remove it</a>. You do not need an account.</p>
+{% endblock %}

@@ -3,10 +3,11 @@
 {% block body %}
 <p><a href="{{ url_for('course', course_id=m.course_id) }}">{{ m.course }}</a></p>
 <h1>{{ m.title }}</h1>
-{% if m.status == 'pending' %}<p><b class="tag">Waiting for review</b></p>{% endif %}
+{% if m.status == 'pending' %}<p><b class="tag">{{ 'Sent back to you' if m.returned and not m.reply else 'Waiting for review' }}</b></p>{% endif %}
+{% if m.returned %}<div class="report"><p><b>The moderator says:</b> <span data-raw>{{ m.returned }}</span></p>{% if m.reply %}<p><b>The student says:</b> <span data-raw>{{ m.reply }}</span></p>{% elif user and user.id == m.user_id %}<form method="post" action="{{ url_for('reply', material_id=m.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><label for="reply">You do not agree, or you can explain it? Write it here, and it is looked at again.</label><textarea id="reply" name="reply" maxlength="500" required></textarea><button>Send my answer</button></form>{% endif %}</div>{% endif %}
 {% if m.description %}<p class="description">{{ m.description }}</p>{% endif %}
 <dl>
-  <dt>Kind</dt><dd>{{ m.kind }}</dd><dt>File</dt><dd>{{ m.filename }}, {{ m.size|filesize }}</dd>
+  <dt>Kind</dt><dd>{{ m.kind }}</dd>{% if m.year %}<dt>Year</dt><dd>{{ m.year }}</dd>{% endif %}<dt>File</dt><dd>{{ m.filename }}, {{ m.size|filesize }}</dd>
   <dt>Shared by</dt><dd>{{ m.author }} on {{ m.created[:10] }}</dd><dt>Downloads</dt><dd>{{ m.downloads }}</dd><dt>Helpful to</dt><dd>{{ votes }}</dd>
 </dl>
 <div class="actions">
@@ -16,6 +17,9 @@
   {% if user.moderator and m.status == 'pending' %}<form method="post" action="{{ url_for('publish', material_id=m.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Publish</button></form>{% endif %}
   {% endif %}
 </div>
+{% if user and user.moderator %}<details><summary>Send it back</summary>
+  <form method="post" action="{{ url_for('send_back', material_id=m.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><label for="why">Why can it not be public? The student reads this and can answer.</label><textarea id="why" name="reason" maxlength="500" required></textarea><button>Send it back</button></form>
+</details>{% endif %}
 {% if user %}
 <details><summary>Report a problem</summary>
   <form method="post" action="{{ url_for('report', material_id=m.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}">
@@ -23,7 +27,7 @@
 </details>
 {% if user.moderator or user.id == m.user_id %}
 <details><summary>Delete this file</summary>
-  <form method="post" action="{{ url_for('delete', material_id=m.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><p>This removes the file for everyone and cannot be undone.</p><button class="danger">Delete file</button></form>
+  <form method="post" action="{{ url_for('delete', material_id=m.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><p>This removes the file for everyone and cannot be undone.</p>{% if user.moderator and user.id != m.user_id %}<label for="log">Reason, for the log</label><input id="log" name="reason" maxlength="500">{% endif %}<button class="danger">Delete file</button></form>
 </details>
 {% endif %}{% endif %}
 {% endblock %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Ask to remove a file{% endblock %}
+{% block body %}
+<h1>Ask to remove a file</h1>
+<p>For authors and teachers. A moderator reads it and writes to you.</p>
+<form class="stack" method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="name">Your name</label><input id="name" name="name" maxlength="200" autocomplete="name" value="{{ request.form.name }}" required>
+  <label for="email">Email</label><input id="email" name="email" type="email" maxlength="200" autocomplete="email" value="{{ request.form.email }}" required>
+  <label for="page">Title or link of the file</label><input id="page" name="page" maxlength="200" value="{{ request.form.page }}" required>
+  <label for="reason">Why is it yours, and what is wrong?</label><textarea id="reason" name="reason" maxlength="1000" required>{{ request.form.reason }}</textarea>
+  <button>Send</button>
+</form>
+{% endblock %}

@@ -165,7 +165,7 @@ def test_forgot_says_the_same_for_unknown_emails(app, mail):
         visitor = Person(app)
         visitor.post("/forgot", email=email)
         answers.append(re.sub(rb'value="[0-9a-f]{32}"', b"", visitor.get("/login").data))
-    assert answers[0] == answers[1] and len(mail) == 1
+    assert answers[0] == answers[1] and len(mail) == 2          # one to confirm the email, one for the password
 
 
 def test_reset_links_cannot_be_changed_or_kept(app, mail, monkeypatch):
@@ -190,3 +190,101 @@ def test_without_a_mail_server_a_moderator_can_make_the_link(app):
     run = app.test_cli_runner().invoke
     url = run(args=["reset-link", "sara@example.org"]).output.strip()
     assert person.get(url[url.index("/reset"):]).status_code == 200 and "No account" in run(args=["reset-link", "x@example.org"]).output
+
+
+def test_email_must_be_confirmed_before_the_first_upload(app, mail):
+    sara = Person(app, "sara")
+    url = re.search(r"https://nest\.example\.org(/confirm/\S+)", mail[-1][1])[1]
+    assert sara.upload().location.endswith("/mine") and "not confirmed" in sara.get("/mine").text
+    assert Person(app).get(url[:-2] + "xx").status_code == 302 and "not confirmed" in sara.get("/mine").text
+    sara.get(url)
+    assert "not confirmed" not in sara.get("/mine").text
+    sara.upload()
+    assert "Waiting for review" in sara.get("/mine").text
+
+
+def test_a_password_link_cannot_confirm_an_email(app, mail):
+    Person(app, "sara")
+    confirm = re.search(r"/confirm/(\S+)", mail[-1][1])[1]
+    visitor = Person(app)
+    visitor.post("/forgot", email="sara@example.org")
+    assert "old or not right" in visitor.client.get("/confirm/" + link(mail).split("/")[-1], follow_redirects=True).text
+    assert visitor.get("/reset/" + confirm).location.endswith("/forgot")
+
+
+def test_new_link_has_a_limit(app, mail):
+    sara = Person(app, "sara")
+    assert [sara.post("/confirm").status_code for _ in range(4)] == [302, 302, 302, 429]
+
+
+def test_send_back_answer_and_publish(app):
+    sara, ali, omar = Person(app, "sara"), Person(app, "ali"), Person(app, "omar", True)
+    sara.upload()
+    assert ali.post("/material/1/return", reason="no").status_code == 403
+    omar.post("/material/1/return", reason="Is this your own drawing?")
+    assert "Is this your own drawing?" in sara.get("/material/1").text and "Truss notes" not in omar.get("/moderate").text.split("Reports")[0]
+    assert ali.post("/material/1/reply", reply="mine").status_code == 404
+    sara.post("/material/1/reply", reply="Yes, I drew it")
+    assert "Truss notes" in omar.get("/moderate").text.split("Reports")[0] and "Yes, I drew it" in omar.get("/material/1").text
+    omar.post("/material/1/publish")
+    page = ali.get("/material/1").text
+    assert "drawing?" not in page and "I drew it" not in page
+    log = omar.get("/moderate").text.split("What was decided")[1]
+    assert "Sent back" in log and "Published" in log
+
+
+def test_public_file_can_be_taken_back(app):
+    sara, omar, visitor = Person(app, "sara"), Person(app, "omar", True), Person(app)
+    sara.upload()
+    omar.post("/material/1/publish")
+    omar.post("/material/1/return", reason="The professor asked")
+    assert visitor.get("/material/1").status_code == 404 and sara.get("/material/1").status_code == 200
+
+
+def test_author_without_account_can_ask_to_remove(app):
+    author, omar = Person(app), Person(app, "omar", True)
+    form = {"name": "Prof <b>X</b>", "email": "x@example.org", "page": "Truss notes", "reason": "These are my slides"}
+    assert "four boxes" in author.post("/remove", **(form | {"reason": ""})).text
+    assert author.post("/remove", **form).status_code == 302
+    page = omar.get("/moderate").text
+    assert "These are my slides" in page and "<b>X</b>" not in page and "Review (1)" in page
+    omar.post("/claim/1/close")
+    assert "No open requests" in omar.get("/moderate").text
+    assert [author.post("/remove", **form).status_code for _ in range(5)][-1] == 429
+
+
+def test_virus_check(app, tmp_path):
+    import sys
+    scanner = tmp_path / "scan.py"
+    scanner.write_text("import sys; sys.exit(b'EICAR' in open(sys.argv[1], 'rb').read())")
+    app.config["SCAN"] = f"{sys.executable} {scanner}"
+    sara = Person(app, "sara")
+    assert "virus check" in sara.upload(content=PDF + b" EICAR").text and sara.upload().status_code == 302
+    app.config["SCAN"] = "a-scanner-that-is-not-there"
+    assert "virus check" in sara.upload(content=PDF + b" 2").text          # a broken scanner lets nothing pass
+
+
+def test_year_and_daily_limit(app, monkeypatch):
+    sara = Person(app, "sara")
+    assert "four numbers" in sara.upload(year="26").text
+    sara.upload(year="2026")
+    assert "2026" in sara.get("/material/1").text
+    monkeypatch.setattr(hub, "UPLOADS_A_DAY", 1)
+    assert "Come back tomorrow" in sara.upload(content=PDF + b"x").text
+
+
+def test_old_database_is_upgraded(tmp_path):
+    import sqlite3
+    old = sqlite3.connect(tmp_path / "old.db")
+    old.executescript(hub.SCHEMA)
+    old.execute("INSERT INTO user (name, email, password) VALUES ('sara', 'sara@example.org', 'x')")
+    old.commit()
+    old.close()
+    for _ in range(2):
+        app = hub.create_app({"TESTING": True, "DATABASE": str(tmp_path / "old.db"), "UPLOADS": str(tmp_path / "f"), "SECRET_KEY": "k"})
+    with app.app_context():
+        assert hub.db().execute("SELECT confirmed FROM user").fetchone()[0] == 1
+
+
+def test_rules_are_open_for_everybody(app):
+    assert "You cannot share" in Person(app).get("/rules").text
