@@ -21,6 +21,7 @@ A website where students share their own notes by course. A person checks every 
 - Vote for the good ones and report the bad ones
 - Check new files before they are published
 - Choose a new password when you forgot the old one
+- Use it in English or in Arabic
 
 ## Start it
 
@@ -102,11 +103,26 @@ One server and a SQLite database. No email verification and no virus scan yet, s
 |---|---|
 | `code/hub.py` | routes, database, upload checks and commands |
 | `code/templates/` | pages |
-| `code/static/` | styles |
+| `code/static/` | styles, and the Arabic words in `arabic.js` |
 | `code/tests/` | tests |
 | `assets/` | screenshots |
 
 </details>
+
+<div dir="rtl">
+
+## بالعربية
+
+موقع يشارك فيه الطلاب ملاحظاتهم حسب المقرر. يراجع شخص كل ملف أولًا، ثم يجده الطلاب الآخرون وينزّلونه.
+
+- ابحث عن الملاحظات حسب المقرر أو الاسم
+- ارفع ملفاتك
+- صوّت للجيد وأبلغ عن السيئ
+- راجع الملفات الجديدة قبل نشرها
+- اختر كلمة مرور جديدة إذا نسيت القديمة
+- استخدمه بالإنجليزية أو بالعربية
+
+</div>
 
 ## License
 

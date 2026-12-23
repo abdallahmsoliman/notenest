@@ -41,4 +41,6 @@ dt { color: var(--soft); } dd { margin: 0; overflow-wrap: anywhere; }
 details { border-top: 1px solid var(--line); padding: 14px 0; max-width: 560px; }
 summary { cursor: pointer; } details form { margin-top: 12px; display: grid; gap: 10px; justify-items: start; }
 .report { border-bottom: 1px solid var(--line); padding: 8px 0 16px; }
-.skip { position: absolute; left: -999px; } .skip:focus { left: 12px; top: 12px; background: var(--card); padding: 8px; }
+.skip { position: absolute; top: -99px; left: 12px; } .skip:focus { top: 12px; background: var(--card); padding: 8px; }
+.language { flex: none; min-height: 36px; padding: 5px 14px; border: 1px solid currentColor; border-radius: 20px; background: none; color: inherit; font: 700 .95rem/1.4 "Segoe UI", Tahoma, sans-serif; cursor: pointer; }
+[dir=rtl] body, [dir=rtl] :is(h1, h2, h3, button, input, select, textarea) { font-family: "Segoe UI", Tahoma, "Noto Sans Arabic", sans-serif; letter-spacing: 0; }
