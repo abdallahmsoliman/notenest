@@ -47,6 +47,14 @@ New files wait for a moderator. To become one, create an account in the browser,
 flask --app hub make-moderator you@example.org
 ```
 
+## In this repository
+
+| Folder | What is inside |
+|---|---|
+| [code](code/) | The app |
+| [tests](tests/) | The automatic tests |
+| [assets](assets/) | The pictures |
+
 ## Built on
 
 This project stands on open source work. Thank you to the people who made it.
@@ -60,10 +68,11 @@ The idea, the design and the rest of the code are mine.
 
 32 automatic tests pass. They follow a file from upload to download, and check who can see, publish, send back and delete it, the email links and the virus check.
 
-To run the tests yourself:
+To run the tests yourself, go back to the main folder:
 
 ```
-pytest
+cd ..
+pytest tests
 ```
 
 ## What is missing
@@ -112,7 +121,7 @@ One server and a SQLite database.
 | `code/hub.py` | routes, database, upload checks and commands |
 | `code/templates/` | pages |
 | `code/static/` | styles, and the Arabic words in `arabic.js` |
-| `code/tests/` | tests |
+| `tests/` | tests |
 | `assets/` | screenshots |
 
 </details>
