@@ -1,6 +1,6 @@
 # NoteNest
 
-[![Tests](https://github.com/EdroSoli/notenest/actions/workflows/tests.yml/badge.svg)](https://github.com/EdroSoli/notenest/actions/workflows/tests.yml)
+[![Tests](https://github.com/abdallahmsoliman/notenest/actions/workflows/tests.yml/badge.svg)](https://github.com/abdallahmsoliman/notenest/actions/workflows/tests.yml)
 
 **For students whose notes are lost in chat groups.**
 
@@ -30,7 +30,7 @@ A website where students share their own notes by course. A person checks every 
 You need Python 3.12 or newer. On Windows:
 
 ```
-git clone https://github.com/EdroSoli/notenest.git
+git clone https://github.com/abdallahmsoliman/notenest.git
 cd notenest/code
 python -m venv .venv
 .venv\Scripts\activate
@@ -138,4 +138,4 @@ One server and a SQLite database.
 
 MIT, see [LICENSE](LICENSE).
 
-Made by [Abdallah Soliman](https://edrosoli.github.io/) · [LinkedIn](https://www.linkedin.com/in/abdallah392)
+Made by [Abdallah Soliman](https://abdallahmsoliman.github.io/) · [LinkedIn](https://www.linkedin.com/in/abdallah392)
