@@ -17,6 +17,7 @@ A website where students share their own notes by course. A person checks every 
 ## What you can do
 
 - Find notes by course or by name
+- Read PDF files, pictures and code inside the page
 - Upload your own files
 - Vote for the good ones and report the bad ones
 - Check new files before they are published
@@ -66,7 +67,7 @@ The idea, the design and the rest of the code are mine.
 
 ## How I checked it
 
-32 automatic tests pass. They follow a file from upload to download, and check who can see, publish, send back and delete it, the email links and the virus check.
+33 automatic tests pass. They follow a file from upload to download, and check who can see, publish, send back and delete it, the email links and the virus check.
 
 To run the tests yourself, go back to the main folder:
 
@@ -86,7 +87,7 @@ It is not online yet. It needs a server with a mail account and a virus scanner,
 
 - Every upload is reviewed before it is public, and the uploader confirms they may share it.
 - File contents are checked against the extension, so a renamed program is refused.
-- Files are stored under random names outside the web folder and always sent as downloads.
+- Files are stored under random names outside the web folder. PDF files and pictures can open in the page, code is only shown as plain text, and all other files are sent as downloads.
 - Forms are protected against cross-site requests, passwords are hashed and repeated sign-in attempts are limited.
 - The link for a new password is signed. It works for one hour and only once.
 - With a mail server, a student confirms the email before the first upload.

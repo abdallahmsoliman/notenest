@@ -24,6 +24,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 KINDS = ("Notes", "Summary", "Exercise solution", "Past project", "Code", "Other")
 EXTENSIONS = {"pdf", "png", "jpg", "jpeg", "docx", "pptx", "xlsx", "zip", "txt", "md", "csv", "py", "m", "ipynb", "c", "cpp", "h", "ino"}
+# What a browser can show by itself. Code and notes are always plain text, so nothing in them can run.
+SHOWN = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"} | dict.fromkeys(("txt", "md", "csv", "py", "m", "c", "cpp", "h", "ino"), "text/plain; charset=utf-8")
 OFFICE = {"docx": "word/", "pptx": "ppt/", "xlsx": "xl/"}
 
 SCHEMA = """
@@ -203,7 +205,7 @@ def create_app(config: dict | None = None) -> Flask:
     def headers(response):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
-        response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
+        response.headers.setdefault("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
         return response
 
     @app.template_filter("filesize")
@@ -281,7 +283,7 @@ def create_app(config: dict | None = None) -> Flask:
         row = find_material(material_id)
         votes = db().execute("SELECT COUNT(*) FROM helpful WHERE material_id = ?", (material_id,)).fetchone()[0]
         voted = g.user and db().execute("SELECT 1 FROM helpful WHERE material_id = ? AND user_id = ?", (material_id, g.user["id"])).fetchone()
-        return render_template("material.html", m=row, votes=votes, voted=voted)
+        return render_template("material.html", m=row, votes=votes, voted=voted, shown=SHOWN.get(row["filename"].rsplit(".", 1)[-1].lower(), ""))
 
     @app.get("/material/<int:material_id>/download")
     @login_required
@@ -293,6 +295,19 @@ def create_app(config: dict | None = None) -> Flask:
         db().execute("UPDATE material SET downloads = downloads + 1 WHERE id = ?", (material_id,))
         db().commit()
         return send_file(path, as_attachment=True, download_name=row["filename"], mimetype="application/octet-stream")
+
+    @app.get("/material/<int:material_id>/read")
+    @login_required
+    def read(material_id):
+        """The file inside the page. Only this site may frame it, and only types that a browser shows by itself."""
+        row = find_material(material_id)
+        kind, path = SHOWN.get(row["filename"].rsplit(".", 1)[-1].lower()), Path(app.config["UPLOADS"]) / row["stored"]
+        if not kind or not path.is_file():
+            abort(404)
+        response = send_file(path, mimetype=kind.split(";")[0], download_name=row["filename"])
+        response.headers["Content-Type"] = kind
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'self'" + ("" if kind == "application/pdf" else "; default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; sandbox")
+        return response
 
     # --- contributing ---
 

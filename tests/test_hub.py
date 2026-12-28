@@ -288,3 +288,23 @@ def test_old_database_is_upgraded(tmp_path):
 
 def test_rules_are_open_for_everybody(app):
     assert "You cannot share" in Person(app).get("/rules").text
+
+
+def test_read_inside_the_page(app):
+    sara, omar, visitor = Person(app, "sara"), Person(app, "omar", True), Person(app)
+    sara.upload()
+    sara.upload(content=b"print('<script>alert(1)</script>')", name="code.py", title="Some code")
+    with zipfile.ZipFile(box := io.BytesIO(), "w") as z:
+        z.writestr("a.txt", "x")
+    sara.upload(content=box.getvalue(), name="all.zip", title="A zip")
+    assert visitor.get("/material/1/read").status_code == 302 and Person(app, "ali").get("/material/1/read").status_code == 404   # not public yet
+    assert "Read it here" in omar.get("/material/1").text
+    for n in (1, 2, 3):
+        omar.post(f"/material/{n}/publish")
+    pdf, code = sara.get("/material/1/read"), sara.get("/material/2/read")
+    assert pdf.data == PDF and pdf.headers["Content-Type"] == "application/pdf" and not pdf.headers["Content-Disposition"].startswith("attachment")
+    assert "frame-ancestors 'self'" in pdf.headers["Content-Security-Policy"] and pdf.headers["X-Content-Type-Options"] == "nosniff"
+    assert code.headers["Content-Type"].startswith("text/plain") and "sandbox" in code.headers["Content-Security-Policy"]
+    assert sara.get("/material/3/read").status_code == 404 and "Read it here" not in sara.get("/material/3").text
+    assert "frame-ancestors 'none'" in sara.get("/material/1").headers["Content-Security-Policy"]
+    assert "Sign in to read it here" in visitor.get("/material/1").text and visitor.get("/material/1/read").status_code == 302
